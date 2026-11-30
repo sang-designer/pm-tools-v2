@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import dynamic from "next/dynamic";
-import { ArrowLeft, Sparkles, MapPin } from "lucide-react";
+import { ArrowLeft, Sparkles, MapPin, PencilLine, X } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -99,6 +100,57 @@ export default function EditSubvenuesPage() {
 
   const [saved, setSaved] = useState(false);
 
+  // Bulk edit: address/cross street overrides, applied on top of the base venue data.
+  const [overrides, setOverrides] = useState<Record<string, { address: string; crossStreet: string }>>({});
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [draftEdits, setDraftEdits] = useState<Record<string, { address: string; crossStreet: string }>>({});
+
+  const withOverrides = useCallback(
+    (venue: NearbyVenue) => ({
+      ...venue,
+      address: overrides[venue.id]?.address ?? venue.address,
+      crossStreet: overrides[venue.id]?.crossStreet ?? venue.crossStreet ?? "",
+    }),
+    [overrides]
+  );
+
+  const bulkEditVenues = useMemo(
+    () => discoveredVenues.filter((v) => includedIds.has(v.id)).map(withOverrides),
+    [discoveredVenues, includedIds, withOverrides]
+  );
+
+  const openBulkEdit = useCallback(() => {
+    setDraftEdits(
+      Object.fromEntries(
+        bulkEditVenues.map((v) => [v.id, { address: v.address, crossStreet: v.crossStreet }])
+      )
+    );
+    setBulkEditOpen(true);
+  }, [bulkEditVenues]);
+
+  const updateDraftField = useCallback(
+    (id: string, field: "address" | "crossStreet", value: string) => {
+      setDraftEdits((prev) => ({
+        ...prev,
+        [id]: { ...prev[id], [field]: value },
+      }));
+    },
+    []
+  );
+
+  const applyBulkEdit = useCallback(() => {
+    setOverrides((prev) => ({ ...prev, ...draftEdits }));
+    setBulkEditOpen(false);
+    setSaved(false);
+    toast.success("Updated address & cross street", {
+      description: `${Object.keys(draftEdits).length} venue${Object.keys(draftEdits).length !== 1 ? "s" : ""} updated.`,
+    });
+  }, [draftEdits]);
+
+  const cancelBulkEdit = useCallback(() => {
+    setBulkEditOpen(false);
+  }, []);
+
   const handlePolygonChange = useCallback((newPolygons: Polygon[]) => {
     setPolygons(newPolygons);
     setSaved(false);
@@ -186,14 +238,19 @@ export default function EditSubvenuesPage() {
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-base">
-                    Venues Found
-                    {discoveredVenues.length > 0 && (
+                    {bulkEditOpen ? "Bulk Edit" : "Venues Found"}
+                    {!bulkEditOpen && discoveredVenues.length > 0 && (
                       <Badge variant="secondary" className="ml-2 text-xs">
                         {discoveredVenues.length}
                       </Badge>
                     )}
+                    {bulkEditOpen && (
+                      <Badge variant="secondary" className="ml-2 text-xs">
+                        {bulkEditVenues.length}
+                      </Badge>
+                    )}
                   </CardTitle>
-                  {discoveredVenues.length > 0 && (
+                  {!bulkEditOpen && discoveredVenues.length > 0 && (
                     <div className="flex items-center gap-2">
                       <Button
                         variant="ghost"
@@ -211,12 +268,75 @@ export default function EditSubvenuesPage() {
                       >
                         Deselect
                       </Button>
+                      <Separator orientation="vertical" className="h-4" />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1.5 text-xs"
+                        onClick={openBulkEdit}
+                        disabled={selectedCount === 0}
+                        title={selectedCount === 0 ? "Select venues to bulk edit" : "Bulk edit address & cross street"}
+                      >
+                        <PencilLine className="size-3.5" />
+                        Bulk edit
+                      </Button>
                     </div>
                   )}
+                  {bulkEditOpen && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 gap-1.5 text-xs"
+                      onClick={cancelBulkEdit}
+                    >
+                      <X className="size-3.5" />
+                      Cancel
+                    </Button>
+                  )}
                 </div>
+                {bulkEditOpen && (
+                  <p className="text-xs text-muted-foreground">
+                    Update the address and cross street for your {bulkEditVenues.length} selected venue
+                    {bulkEditVenues.length !== 1 ? "s" : ""}, then apply the changes at once.
+                  </p>
+                )}
               </CardHeader>
               <CardContent>
-                {discoveredVenues.length === 0 ? (
+                {bulkEditOpen ? (
+                  <>
+                    <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
+                      {bulkEditVenues.map((venue) => (
+                        <div
+                          key={venue.id}
+                          className="grid grid-cols-[1fr_1fr] gap-2 rounded-lg border border-border p-2.5 sm:grid-cols-[minmax(0,1fr)_1fr_1fr]"
+                        >
+                          <span className="col-span-2 self-center truncate text-sm font-medium text-foreground sm:col-span-1">
+                            {venue.name}
+                          </span>
+                          <Input
+                            value={draftEdits[venue.id]?.address ?? ""}
+                            onChange={(e) => updateDraftField(venue.id, "address", e.target.value)}
+                            placeholder="Address"
+                            className="h-8 text-xs"
+                          />
+                          <Input
+                            value={draftEdits[venue.id]?.crossStreet ?? ""}
+                            onChange={(e) => updateDraftField(venue.id, "crossStreet", e.target.value)}
+                            placeholder="Cross street"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <Separator className="my-4" />
+                    <div className="flex items-center justify-end gap-2">
+                      <Button variant="outline" onClick={cancelBulkEdit}>
+                        Cancel
+                      </Button>
+                      <Button onClick={applyBulkEdit}>Apply to {bulkEditVenues.length}</Button>
+                    </div>
+                  </>
+                ) : discoveredVenues.length === 0 ? (
                   <div className="flex flex-col items-center py-10 text-center">
                     <MapPin className="size-8 text-muted-foreground mb-3" />
                     <p className="text-sm font-medium text-foreground mb-1">No venues in boundary</p>
@@ -229,7 +349,7 @@ export default function EditSubvenuesPage() {
                     {discoveredVenues.map((venue) => (
                       <VenueRow
                         key={venue.id}
-                        venue={venue}
+                        venue={withOverrides(venue)}
                         included={includedIds.has(venue.id)}
                         onToggle={() => toggleVenue(venue.id)}
                       />
@@ -237,7 +357,7 @@ export default function EditSubvenuesPage() {
                   </div>
                 )}
 
-                {discoveredVenues.length > 0 && (
+                {!bulkEditOpen && discoveredVenues.length > 0 && (
                   <>
                     <Separator className="my-4" />
                     <div className="flex items-center justify-between">
@@ -301,6 +421,7 @@ function VenueRow({
         </div>
         <span className="text-xs text-muted-foreground truncate block">
           {venue.address}
+          {venue.crossStreet ? ` · ${venue.crossStreet}` : ""}
         </span>
       </div>
     </label>
