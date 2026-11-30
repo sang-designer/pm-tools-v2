@@ -104,6 +104,7 @@ export default function EditSubvenuesPage() {
   const [overrides, setOverrides] = useState<Record<string, { address: string; crossStreet: string }>>({});
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [draftEdits, setDraftEdits] = useState<Record<string, { address: string; crossStreet: string }>>({});
+  const [editSnapshot, setEditSnapshot] = useState<Record<string, { address: string; crossStreet: string }>>({});
 
   const withOverrides = useCallback(
     (venue: NearbyVenue) => ({
@@ -120,11 +121,11 @@ export default function EditSubvenuesPage() {
   );
 
   const openBulkEdit = useCallback(() => {
-    setDraftEdits(
-      Object.fromEntries(
-        bulkEditVenues.map((v) => [v.id, { address: v.address, crossStreet: v.crossStreet }])
-      )
+    const snapshot = Object.fromEntries(
+      bulkEditVenues.map((v) => [v.id, { address: v.address, crossStreet: v.crossStreet }])
     );
+    setDraftEdits(snapshot);
+    setEditSnapshot(snapshot);
     setBulkEditOpen(true);
   }, [bulkEditVenues]);
 
@@ -138,14 +139,26 @@ export default function EditSubvenuesPage() {
     []
   );
 
+  const dirtyIds = useMemo(
+    () =>
+      Object.keys(draftEdits).filter((id) => {
+        const draft = draftEdits[id];
+        const original = editSnapshot[id];
+        if (!draft || !original) return false;
+        return draft.address !== original.address || draft.crossStreet !== original.crossStreet;
+      }),
+    [draftEdits, editSnapshot]
+  );
+
   const applyBulkEdit = useCallback(() => {
-    setOverrides((prev) => ({ ...prev, ...draftEdits }));
+    const changed = Object.fromEntries(dirtyIds.map((id) => [id, draftEdits[id]]));
+    setOverrides((prev) => ({ ...prev, ...changed }));
     setBulkEditOpen(false);
     setSaved(false);
     toast.success("Updated address & cross street", {
-      description: `${Object.keys(draftEdits).length} venue${Object.keys(draftEdits).length !== 1 ? "s" : ""} updated.`,
+      description: `${dirtyIds.length} venue${dirtyIds.length !== 1 ? "s" : ""} updated.`,
     });
-  }, [draftEdits]);
+  }, [dirtyIds, draftEdits]);
 
   const cancelBulkEdit = useCallback(() => {
     setBulkEditOpen(false);
@@ -305,35 +318,52 @@ export default function EditSubvenuesPage() {
                 {bulkEditOpen ? (
                   <>
                     <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
-                      {bulkEditVenues.map((venue) => (
-                        <div
-                          key={venue.id}
-                          className="grid grid-cols-[1fr_1fr] gap-2 rounded-lg border border-border p-2.5 sm:grid-cols-[minmax(0,1fr)_1fr_1fr]"
-                        >
-                          <span className="col-span-2 self-center truncate text-sm font-medium text-foreground sm:col-span-1">
-                            {venue.name}
-                          </span>
-                          <Input
-                            value={draftEdits[venue.id]?.address ?? ""}
-                            onChange={(e) => updateDraftField(venue.id, "address", e.target.value)}
-                            placeholder="Address"
-                            className="h-8 text-xs"
-                          />
-                          <Input
-                            value={draftEdits[venue.id]?.crossStreet ?? ""}
-                            onChange={(e) => updateDraftField(venue.id, "crossStreet", e.target.value)}
-                            placeholder="Cross street"
-                            className="h-8 text-xs"
-                          />
-                        </div>
-                      ))}
+                      {bulkEditVenues.map((venue) => {
+                        const isDirty = dirtyIds.includes(venue.id);
+                        return (
+                          <div
+                            key={venue.id}
+                            className={`grid grid-cols-[1fr_1fr] gap-2 rounded-lg border p-2.5 sm:grid-cols-[minmax(0,1fr)_1fr_1fr] ${
+                              isDirty ? "border-border bg-muted/50" : "border-border"
+                            }`}
+                          >
+                            <span className="col-span-2 flex items-center gap-1.5 self-center truncate text-sm font-medium text-foreground sm:col-span-1">
+                              {isDirty && (
+                                <span className="size-1.5 shrink-0 rounded-full bg-foreground/50" title="Edited" />
+                              )}
+                              <span className="truncate">{venue.name}</span>
+                            </span>
+                            <Input
+                              value={draftEdits[venue.id]?.address ?? ""}
+                              onChange={(e) => updateDraftField(venue.id, "address", e.target.value)}
+                              placeholder="Address"
+                              className="h-8 text-xs"
+                            />
+                            <Input
+                              value={draftEdits[venue.id]?.crossStreet ?? ""}
+                              onChange={(e) => updateDraftField(venue.id, "crossStreet", e.target.value)}
+                              placeholder="Cross street"
+                              className="h-8 text-xs"
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                     <Separator className="my-4" />
-                    <div className="flex items-center justify-end gap-2">
-                      <Button variant="outline" onClick={cancelBulkEdit}>
-                        Cancel
-                      </Button>
-                      <Button onClick={applyBulkEdit}>Apply to {bulkEditVenues.length}</Button>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        {dirtyIds.length === 0
+                          ? "No changes yet"
+                          : `${dirtyIds.length} of ${bulkEditVenues.length} edited`}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <Button variant="outline" onClick={cancelBulkEdit}>
+                          Cancel
+                        </Button>
+                        <Button onClick={applyBulkEdit} disabled={dirtyIds.length === 0}>
+                          Apply changes{dirtyIds.length > 0 ? ` (${dirtyIds.length})` : ""}
+                        </Button>
+                      </div>
                     </div>
                   </>
                 ) : discoveredVenues.length === 0 ? (
