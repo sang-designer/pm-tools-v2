@@ -4,6 +4,7 @@ export interface NearbyVenue {
   lat: number;
   lng: number;
   address: string;
+  crossStreet?: string;
   image: string;
   alreadyIncluded: boolean;
 }
